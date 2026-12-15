@@ -39,6 +39,7 @@ const EDIT_TOOLS = new Set(['write_file', 'edit_file', 'replace_file_content', '
 const VERIFY_TOOLS = new Set(['run_command', 'command_status']);
 
 if (EDIT_TOOLS.has(toolName)) {
+  session.editedInSession = true;
   session.dirtySinceLastVerify = true;
   session.verifierRanSinceEdit = false;
   session.lastUpdatedAt = Date.now();

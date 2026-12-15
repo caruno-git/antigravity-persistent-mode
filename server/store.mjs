@@ -91,6 +91,7 @@ export function createSession(state, conversationId, opts = {}) {
     turnKeepGoingChecks: 0,
     lastUserInputHash: '',
     dirtySinceLastVerify: false,
+    editedInSession: false,
     lastCommandFailed: false,
     lastCommandError: '',
     lastCommandName: '',

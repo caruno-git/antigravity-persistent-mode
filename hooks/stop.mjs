@@ -136,7 +136,22 @@ if (session.verifyCommand) {
   }
 }
 
-// 4. Mandatory Astra "keep going." pass on first stop attempt of each turn
+// 4. Mandatory hostile Verifier subagent audit if any files were edited since last audit
+if (session.editedInSession && !session.verifierRanSinceEdit) {
+  session.continuations += 1;
+  session.lastStopReason = 'UNAUDITED_AI_CODE';
+  session.lastUpdatedAt = now;
+  saveState(state, dataDir);
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'continue',
+      reason: `[Persistent Mode ∞ — HOSTILE AUDIT REQUIRED, ${remaining} left] You edited files and have NOT run an independent adversarial verifier yet. Launch \`invoke_subagent\` (Model: "inherit", TypeName: "self", Role: "Hostile AI-Code Auditor") and tell it explicitly: this is AI-generated code, do not be polite or trust any claims, hunt for stubs, swallowed errors, mocked/skipped tests, and edge-case bugs, and run all builds/tests from scratch. Fix every issue it finds.`,
+    })
+  );
+  process.exit(0);
+}
+
+// 5. Mandatory Astra "keep going." pass (adversarial self-audit) on first stop attempt of each turn
 if ((session.turnKeepGoingChecks || 0) < 1 && reason === 'NO_TOOL_CALL') {
   session.turnKeepGoingChecks = (session.turnKeepGoingChecks || 0) + 1;
   session.continuations += 1;
@@ -146,7 +161,7 @@ if ((session.turnKeepGoingChecks || 0) < 1 && reason === 'NO_TOOL_CALL') {
   process.stdout.write(
     JSON.stringify({
       decision: 'continue',
-      reason: `[Persistent Mode ∞ — Keep Going Check, ${remaining} left] Before ending your turn, ask yourself what you would do next if the user simply replied "keep going." If that would meaningfully improve, complete, or verify the requested result and is within scope, do it now and reassess. If everything is genuinely complete and verified, confirm your final verified result.`,
+      reason: `[Persistent Mode ∞ — Keep Going Check, ${remaining} left] Treat your own previous output as untrusted AI-generated code. Do not sugarcoat or assume it works: check for stubs, half-implemented paths, swallowed errors, untested edge cases, or relaxed assertions. Ask yourself what you would do next if the user simply replied "keep going." Fix anything weak and re-verify before finishing.`,
     })
   );
   process.exit(0);
