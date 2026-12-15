@@ -122,14 +122,21 @@ export function getOrInitEffectiveSession(state, conversationId, lastUserInput =
     return session;
   }
 
-  // If a new user prompt arrives in a previously completed/stopped conversation while globalEnabled is ON, re-arm for the new turn
+  // If a new user prompt arrives in an existing conversation, re-arm with current default budget & limits
   const inputHash = String(lastUserInput || '').slice(0, 200);
   if (inputHash && session.lastUserInputHash && inputHash !== session.lastUserInputHash) {
     session.lastUserInputHash = inputHash;
     session.turnKeepGoingChecks = 0;
     if (state.globalEnabled || explicitlyTriggered) {
+      const dur = clampDuration(state.defaultDurationMinutes);
       session.enabled = true;
       session.status = 'active';
+      session.durationMinutes = dur;
+      session.deadlineAt = Date.now() + dur * 60_000;
+      session.maxContinuations = clampContinuations(state.defaultMaxContinuations);
+      session.continuations = 0;
+      session.dirtySinceLastVerify = false;
+      session.lastCommandFailed = false;
       session.goal = extractGoalSnippet(lastUserInput) || session.goal;
     }
   } else if (inputHash && !session.lastUserInputHash) {

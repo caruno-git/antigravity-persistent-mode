@@ -312,9 +312,21 @@ server.registerTool(
     if (typeof args.globalEnabled === 'boolean') state.globalEnabled = args.globalEnabled;
     if (args.defaultDurationMinutes !== undefined) {
       state.defaultDurationMinutes = clampDuration(args.defaultDurationMinutes);
+      for (const s of Object.values(state.conversations || {})) {
+        if (s.status === 'active' || s.status === 'resting') {
+          s.durationMinutes = state.defaultDurationMinutes;
+          s.deadlineAt = (s.startedAt || Date.now()) + s.durationMinutes * 60_000;
+          if (s.deadlineAt < Date.now()) s.deadlineAt = Date.now() + s.durationMinutes * 60_000;
+        }
+      }
     }
     if (args.defaultMaxContinuations !== undefined) {
       state.defaultMaxContinuations = clampContinuations(args.defaultMaxContinuations);
+      for (const s of Object.values(state.conversations || {})) {
+        if (s.status === 'active' || s.status === 'resting') {
+          s.maxContinuations = state.defaultMaxContinuations;
+        }
+      }
     }
     if (typeof args.currentTimeReminder === 'boolean') {
       state.currentTimeReminder = args.currentTimeReminder;
