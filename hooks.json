@@ -1,0 +1,18 @@
+{
+  "astra-persistent-mode": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/pre_invocation.mjs",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/stop.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

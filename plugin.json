@@ -1,0 +1,12 @@
+{
+  "name": "persistent-mode",
+  "displayName": "Persistent Mode (∞)",
+  "version": "1.0.0",
+  "description": "Порт GPT-6.3 Astra Persistent Mode для Antigravity: автономный цикл выполнения до результата с контролем дедлайна, самопроверкой, Resting-режимом и переключателем ∞.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Включи Persistent Mode (∞) и доведи задачу до конца",
+    "Открой панель управления Persistent Mode",
+    "Покажи статус и бюджет времени Persistent Mode"
+  ]
+}

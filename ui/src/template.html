@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Persistent Mode</title>
+  <style>
+    :root {
+      --bg-1: var(--color-background-primary, #0f172a);
+      --bg-2: var(--color-background-secondary, #1e293b);
+      --bg-3: var(--color-background-tertiary, #334155);
+      --fg-1: var(--color-text-primary, #f8fafc);
+      --fg-2: var(--color-text-secondary, #cbd5e1);
+      --bd-1: var(--color-border-primary, rgba(148, 163, 184, 0.28));
+      --bd-2: var(--color-border-secondary, rgba(148, 163, 184, 0.16));
+      --accent: #0284c7;
+      --accent-fg: #ffffff;
+      --ok: var(--color-text-success, #34d399);
+      --warn: var(--color-text-warning, #fbbf24);
+      --danger: var(--color-text-danger, #f87171);
+      --font: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-1);
+      color: var(--fg-1);
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    button, [role="button"], select, input[type="checkbox"], label:has(input[type="checkbox"]) {
+      cursor: pointer;
+    }
+
+    button:disabled, select:disabled, input:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+
+    .app {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--bd-2);
+    }
+
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .inf-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      font-weight: 700;
+      background: var(--bg-2);
+      border: 1px solid var(--bd-1);
+      color: var(--fg-2);
+      flex-shrink: 0;
+    }
+
+    .inf-mark.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-fg);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .sub, .muted {
+      font-size: 12px;
+      color: var(--fg-2);
+    }
+
+    .btn {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--bd-1);
+      background: var(--bg-2);
+      color: var(--fg-1);
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-3);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .hero-card {
+      background: var(--bg-2);
+      border: 1px solid var(--bd-1);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .hero-card.hero-on {
+      border-color: var(--accent);
+    }
+
+    .hero-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .hero-title {
+      margin: 0 0 4px 0;
+      font-weight: 600;
+      font-size: 15px;
+    }
+
+    .hero-desc {
+      margin: 0;
+      font-size: 12px;
+      color: var(--fg-2);
+      max-width: 580px;
+    }
+
+    .inf-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 18px;
+      border-radius: 8px;
+      font: inherit;
+      font-weight: 600;
+      font-size: 13px;
+      border: 1px solid var(--bd-1);
+      background: var(--bg-1);
+      color: var(--fg-1);
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .inf-toggle:hover:not(:disabled) {
+      background: var(--bg-3);
+    }
+
+    .inf-toggle.on {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .inf-toggle .inf-sym {
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .config-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .cfg-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .cfg-label {
+      font-size: 12px;
+      color: var(--fg-2);
+      font-weight: 600;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font: inherit;
+      font-size: 12px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--bd-1);
+      background: var(--bg-1);
+      color: var(--fg-1);
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .chip:hover:not(:disabled) {
+      background: var(--bg-3);
+    }
+
+    .chip.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .panel {
+      background: var(--bg-2);
+      border: 1px solid var(--bd-1);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .sessions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sess-row {
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--bg-1);
+      border: 1px solid var(--bd-2);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sess-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sess-id {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .status-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--bd-1);
+    }
+
+    .status-active { border-color: var(--accent); color: var(--fg-1); }
+    .status-rest { border-color: var(--warn); color: var(--fg-1); }
+    .status-done { border-color: var(--ok); color: var(--fg-1); }
+    .status-stop { border-color: var(--bd-1); color: var(--fg-2); }
+
+    .sess-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .btn-sm {
+      font: inherit;
+      font-size: 12px;
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--bd-1);
+      background: var(--bg-2);
+      color: var(--fg-1);
+    }
+
+    .btn-sm:hover:not(:disabled) {
+      background: var(--bg-3);
+    }
+
+    .btn-del:hover:not(:disabled) {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .sess-goal {
+      font-size: 13px;
+      color: var(--fg-1);
+      word-break: break-word;
+    }
+
+    .sess-meta {
+      font-size: 12px;
+      color: var(--fg-2);
+      word-break: break-word;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .state-box {
+      padding: 20px;
+      text-align: center;
+      color: var(--fg-2);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .banner-error {
+      color: var(--fg-1);
+      background: rgba(248, 113, 113, 0.16);
+      border: 1px solid var(--danger);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+/*__APP_BUNDLE__*/
+  </script>
+</body>
+</html>
