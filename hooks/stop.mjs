@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import {
   resolveDataDir,
   loadState,
@@ -17,6 +18,23 @@ function readStdinJson() {
   }
 }
 
+function runVerifyCommand(cmd, cwd) {
+  try {
+    const out = execSync(cmd, {
+      cwd: cwd || process.cwd(),
+      timeout: 25_000,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { ok: true, output: String(out || '').slice(-600) };
+  } catch (err) {
+    const stdout = err?.stdout ? String(err.stdout) : '';
+    const stderr = err?.stderr ? String(err.stderr) : '';
+    const msg = (stderr || stdout || err?.message || 'Verification failed').slice(-800);
+    return { ok: false, output: msg };
+  }
+}
+
 const input = readStdinJson();
 const conversationId = input.conversationId || '';
 const reason = input.terminationReason || '';
@@ -31,12 +49,38 @@ const dataDir = resolveDataDir();
 const state = loadState(dataDir);
 const session = getOrInitEffectiveSession(state, conversationId, input.lastUserInput || '');
 
-if (!isSessionActive(session)) {
+if (!session) {
   process.stdout.write('{}');
   process.exit(0);
 }
 
 const now = Date.now();
+
+// Hard verifyCommand gate: even if the model called persistent_complete, run verifyCommand if configured
+if (session.status === 'completed' && session.verifyCommand) {
+  const check = runVerifyCommand(session.verifyCommand, input.cwd);
+  if (!check.ok) {
+    session.status = 'active';
+    session.enabled = true;
+    session.continuations = (session.continuations || 0) + 1;
+    session.lastStopReason = 'HARD_VERIFY_FAILED';
+    session.lastUpdatedAt = now;
+    saveState(state, dataDir);
+
+    process.stdout.write(
+      JSON.stringify({
+        decision: 'continue',
+        reason: `[Persistent Mode ∞ — HARD VERIFY GATE FAILED] \`${session.verifyCommand}\` exited non-zero after completion claim:\n${check.output}\nFix the failure, re-run your Independent Verifier subagent, and only then call \`persistent_complete\`.`,
+      })
+    );
+    process.exit(0);
+  }
+}
+
+if (!isSessionActive(session)) {
+  process.stdout.write('{}');
+  process.exit(0);
+}
 
 // Respect deadline
 if (session.deadlineAt && now > session.deadlineAt) {
@@ -85,8 +129,7 @@ const prompt = [
   `Previous stop reason: ${reason || 'NO_TOOL_CALL'}.`,
   `Ask yourself what you would do next if the user simply replied "keep going." If that would meaningfully improve, complete, or verify the requested result and is within scope, do it now and reassess.`,
   verifyHint,
-  `If anything failed, diagnose the root cause and try a different approach.`,
-  `Once all acceptance criteria are verified passing, call \`persistent_complete\` with your verification summary so this session can finish cleanly.`,
+  `Mandatory gate: before calling \`persistent_complete\`, launch an Independent Verifier subagent (\`invoke_subagent\` with \`Model: "inherit"\`, \`TypeName: "self"\`, Role \`"Independent Verifier"\`) to verify from scratch and obtain \`VERDICT: PASS\`.`,
 ].join(' ');
 
 process.stdout.write(

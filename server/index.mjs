@@ -191,15 +191,37 @@ server.registerTool(
   {
     title: 'Complete Persistent Goal',
     description:
-      'Mark the current Persistent Mode goal as verified and completed so the Stop hook allows the session to finish cleanly.',
+      'Mark the current Persistent Mode goal as verified and completed so the Stop hook allows the session to finish cleanly. Requires an Independent Verifier subagent PASS verdict.',
     inputSchema: {
       conversationId: z.string().optional(),
       summary: z.string().describe('Short summary of what was accomplished.'),
-      verificationEvidence: z.string().optional().describe('Observed test/build/check output confirming success.'),
+      verificationEvidence: z.string().describe('Observed test/build/check output confirming success.'),
+      verifierVerdict: z
+        .enum(['PASS', 'FAIL'])
+        .describe('Verdict returned by the Independent Verifier subagent (must be PASS).'),
+      verifierConversationId: z
+        .string()
+        .describe('Conversation ID of the Independent Verifier subagent that verified the work.'),
     },
   },
   async (args = {}) => {
     const convId = resolveConvId(args.conversationId);
+    const verdict = args.verifierVerdict;
+    const verifierId = String(args.verifierConversationId || '').trim();
+    const evidence = String(args.verificationEvidence || '').trim();
+
+    if (verdict !== 'PASS' || !verifierId || !evidence) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: 'Completion rejected: mandatory Independent Verifier gate not satisfied. Launch an Independent Verifier subagent (invoke_subagent, Model: "inherit", TypeName: "self"), obtain VERDICT: PASS, and provide verifierVerdict="PASS", verifierConversationId, and verificationEvidence.',
+          },
+        ],
+      };
+    }
+
     const state = loadState(DATA_DIR);
     const existing = state.conversations[convId] || createSession(state, convId, { enabled: false });
     existing.status = 'completed';
@@ -207,7 +229,9 @@ server.registerTool(
     existing.completedAt = Date.now();
     existing.lastUpdatedAt = Date.now();
     existing.summary = String(args.summary || '').trim();
-    existing.verificationEvidence = String(args.verificationEvidence || '').trim();
+    existing.verificationEvidence = evidence;
+    existing.verifierConversationId = verifierId;
+    existing.verifierVerdict = verdict;
     existing.lastStopReason = 'GOAL_COMPLETED';
     state.conversations[convId] = existing;
     saveState(state, DATA_DIR);
@@ -216,7 +240,7 @@ server.registerTool(
       content: [
         {
           type: 'text',
-          text: `Persistent Mode ∞ завершён (${convId}): ${existing.summary || 'Goal completed'}.`,
+          text: `Persistent Mode ∞ завершён (${convId}) с проверкой ${verifierId}: ${existing.summary || 'Goal completed'}.`,
         },
       ],
       structuredContent: snap,

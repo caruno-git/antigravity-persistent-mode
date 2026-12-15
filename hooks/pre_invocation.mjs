@@ -77,7 +77,10 @@ if (invocationNum <= 1 || state.currentTimeReminder !== false) {
       );
     }
     parts.push(
-      `You can use \`persistent_status\` to check current time and remaining budget, use \`schedule\`/background tasks for zero-token Resting waits, and call \`persistent_complete\` when all criteria pass.`
+      `Mandatory verification gate: before calling \`persistent_complete\`, you MUST run an Independent Verifier subagent (\`invoke_subagent\` with \`Model: "inherit"\`, \`TypeName: "self"\`, Role \`"Independent Verifier"\`) to check files and run tests from scratch, then pass its \`verifierConversationId\` and \`verifierVerdict: "PASS"\` to \`persistent_complete\`.`
+    );
+    parts.push(
+      `You can use \`persistent_status\` to check current time and remaining budget, and \`schedule\`/background tasks for zero-token Resting waits.`
     );
   }
 
