@@ -49,38 +49,12 @@ const dataDir = resolveDataDir();
 const state = loadState(dataDir);
 const session = getOrInitEffectiveSession(state, conversationId, input.lastUserInput || '');
 
-if (!session) {
+if (!isSessionActive(session)) {
   process.stdout.write('{}');
   process.exit(0);
 }
 
 const now = Date.now();
-
-// Hard verifyCommand gate: even if the model called persistent_complete, run verifyCommand if configured
-if (session.status === 'completed' && session.verifyCommand) {
-  const check = runVerifyCommand(session.verifyCommand, input.cwd);
-  if (!check.ok) {
-    session.status = 'active';
-    session.enabled = true;
-    session.continuations = (session.continuations || 0) + 1;
-    session.lastStopReason = 'HARD_VERIFY_FAILED';
-    session.lastUpdatedAt = now;
-    saveState(state, dataDir);
-
-    process.stdout.write(
-      JSON.stringify({
-        decision: 'continue',
-        reason: `[Persistent Mode ∞ — HARD VERIFY GATE FAILED] \`${session.verifyCommand}\` exited non-zero after completion claim:\n${check.output}\nFix the failure, re-run your Independent Verifier subagent, and only then call \`persistent_complete\`.`,
-      })
-    );
-    process.exit(0);
-  }
-}
-
-if (!isSessionActive(session)) {
-  process.stdout.write('{}');
-  process.exit(0);
-}
 
 // Respect deadline
 if (session.deadlineAt && now > session.deadlineAt) {
@@ -102,7 +76,7 @@ if (session.continuations >= session.maxContinuations) {
   process.exit(0);
 }
 
-// Zero-token Resting state: if background tasks/timers are still running and model stopped normally, let it rest until wakeup
+// Zero-token Resting state: if background tasks/timers are still running, let the turn sleep
 if (!fullyIdle && reason === 'NO_TOOL_CALL') {
   session.status = 'resting';
   session.lastStopReason = 'RESTING_FOR_BACKGROUND_TASKS';
@@ -112,29 +86,76 @@ if (!fullyIdle && reason === 'NO_TOOL_CALL') {
   process.exit(0);
 }
 
-// Otherwise, continue the autonomous loop!
-session.continuations += 1;
-session.status = 'active';
-session.lastStopReason = reason || 'AUTO_CONTINUE';
+const remaining = formatRemaining(session.deadlineAt);
+
+// 1. Force verification if files were edited without running any command afterwards
+if (session.dirtySinceLastVerify) {
+  session.continuations += 1;
+  session.lastStopReason = 'UNVERIFIED_EDITS';
+  session.lastUpdatedAt = now;
+  saveState(state, dataDir);
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'continue',
+      reason: `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left] You modified files without running a verification command afterwards. Run real tests, build, or checks now and verify everything passes.`,
+    })
+  );
+  process.exit(0);
+}
+
+// 2. Force fix if the last run_command failed
+if (session.lastCommandFailed) {
+  session.continuations += 1;
+  session.lastStopReason = 'LAST_COMMAND_FAILED';
+  session.lastUpdatedAt = now;
+  saveState(state, dataDir);
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'continue',
+      reason: `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left] Your last command (${session.lastCommandName}) failed: ${session.lastCommandError}. Diagnose the root cause, fix it, and re-run verification until it passes.`,
+    })
+  );
+  process.exit(0);
+}
+
+// 3. Hard verifyCommand gate if configured
+if (session.verifyCommand) {
+  const check = runVerifyCommand(session.verifyCommand, input.cwd);
+  if (!check.ok) {
+    session.continuations += 1;
+    session.lastStopReason = 'HARD_VERIFY_FAILED';
+    session.lastUpdatedAt = now;
+    saveState(state, dataDir);
+    process.stdout.write(
+      JSON.stringify({
+        decision: 'continue',
+        reason: `[Persistent Mode ∞ — HARD VERIFY FAILED] \`${session.verifyCommand}\` exited non-zero:\n${check.output}\nFix the failure and verify again.`,
+      })
+    );
+    process.exit(0);
+  }
+}
+
+// 4. Mandatory Astra "keep going." pass on first stop attempt of each turn
+if ((session.turnKeepGoingChecks || 0) < 1 && reason === 'NO_TOOL_CALL') {
+  session.turnKeepGoingChecks = (session.turnKeepGoingChecks || 0) + 1;
+  session.continuations += 1;
+  session.lastStopReason = 'KEEP_GOING_CHECK';
+  session.lastUpdatedAt = now;
+  saveState(state, dataDir);
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'continue',
+      reason: `[Persistent Mode ∞ — Keep Going Check, ${remaining} left] Before ending your turn, ask yourself what you would do next if the user simply replied "keep going." If that would meaningfully improve, complete, or verify the requested result and is within scope, do it now and reassess. If everything is genuinely complete and verified, confirm your final verified result.`,
+    })
+  );
+  process.exit(0);
+}
+
+// All checks passed and "keep going" pass completed: allow clean exit
+session.status = 'completed';
+session.completedAt = now;
+session.lastStopReason = 'VERIFIED_COMPLETE';
 session.lastUpdatedAt = now;
 saveState(state, dataDir);
-
-const remaining = formatRemaining(session.deadlineAt);
-const verifyHint = session.verifyCommand
-  ? `Run \`${session.verifyCommand}\` to verify your changes.`
-  : 'Run real verification (build, tests, lint, or runtime check) to confirm everything works.';
-
-const prompt = [
-  `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left]`,
-  `Previous stop reason: ${reason || 'NO_TOOL_CALL'}.`,
-  `Ask yourself what you would do next if the user simply replied "keep going." If that would meaningfully improve, complete, or verify the requested result and is within scope, do it now and reassess.`,
-  verifyHint,
-  `Mandatory gate: before calling \`persistent_complete\`, launch an Independent Verifier subagent (\`invoke_subagent\` with \`Model: "inherit"\`, \`TypeName: "self"\`, Role \`"Independent Verifier"\`) to verify from scratch and obtain \`VERDICT: PASS\`.`,
-].join(' ');
-
-process.stdout.write(
-  JSON.stringify({
-    decision: 'continue',
-    reason: prompt,
-  })
-);
+process.stdout.write('{}');

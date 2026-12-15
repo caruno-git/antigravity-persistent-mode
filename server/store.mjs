@@ -2,15 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const MAX_DURATION_MINUTES = 1440; // 24 hours (GPT-6.3 Astra Persistent Mode cap)
+export const MAX_DURATION_MINUTES = 1440; // 24 hours
 
 const DEFAULT_STATE = {
-  globalEnabled: false,
-  defaultDurationMinutes: 240,
-  defaultMaxContinuations: 20,
-  autoVerifyPrompt: true,
+  globalEnabled: true, // ON by default when plugin is enabled
+  defaultDurationMinutes: 1440,
+  defaultMaxContinuations: 25,
+  blockAskQuestion: true,
   currentTimeReminder: true,
-  nonBlockingInput: true,
   conversations: {},
 };
 
@@ -40,7 +39,7 @@ export function loadState(dataDir = resolveDataDir()) {
       };
     }
   } catch {
-    // fallback to default on corrupt file
+    // fallback
   }
   return structuredClone(DEFAULT_STATE);
 }
@@ -56,14 +55,21 @@ export function saveState(state, dataDir = resolveDataDir()) {
 
 export function clampDuration(minutes) {
   const n = Number(minutes);
-  if (!Number.isFinite(n) || n <= 0) return 240;
+  if (!Number.isFinite(n) || n <= 0) return 1440;
   return Math.min(MAX_DURATION_MINUTES, Math.max(5, Math.round(n)));
 }
 
 export function clampContinuations(maxC) {
   const n = Number(maxC);
-  if (!Number.isFinite(n) || n <= 0) return 20;
+  if (!Number.isFinite(n) || n <= 0) return 25;
   return Math.min(200, Math.max(1, Math.round(n)));
+}
+
+export function extractGoalSnippet(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const m = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  const clean = (m ? m[1] : raw).replace(/\s+/g, ' ').trim();
+  return clean.length > 140 ? clean.slice(0, 139) + '…' : clean;
 }
 
 export function createSession(state, conversationId, opts = {}) {
@@ -82,6 +88,13 @@ export function createSession(state, conversationId, opts = {}) {
     durationMinutes,
     maxContinuations,
     continuations: 0,
+    turnKeepGoingChecks: 0,
+    lastUserInputHash: '',
+    dirtySinceLastVerify: false,
+    lastCommandFailed: false,
+    lastCommandError: '',
+    lastCommandName: '',
+    verifierRanSinceEdit: false,
     status: 'active', // 'active' | 'resting' | 'completed' | 'stopped'
     completedAt: null,
     summary: '',
@@ -96,22 +109,33 @@ export function createSession(state, conversationId, opts = {}) {
 export function getOrInitEffectiveSession(state, conversationId, lastUserInput = '') {
   if (!conversationId) return null;
   let session = state.conversations[conversationId];
+  const explicitlyTriggered =
+    typeof lastUserInput === 'string' && /\/persistent-mode\b/i.test(lastUserInput);
+
   if (!session) {
-    if (!state.globalEnabled) return null;
+    if (!state.globalEnabled && !explicitlyTriggered) return null;
     session = createSession(state, conversationId, {
       goal: extractGoalSnippet(lastUserInput),
       enabled: true,
     });
     return session;
   }
-  return session;
-}
 
-export function extractGoalSnippet(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  const m = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
-  const clean = (m ? m[1] : raw).replace(/\s+/g, ' ').trim();
-  return clean.length > 140 ? clean.slice(0, 139) + '…' : clean;
+  // If a new user prompt arrives in a previously completed/stopped conversation while globalEnabled is ON, re-arm for the new turn
+  const inputHash = String(lastUserInput || '').slice(0, 200);
+  if (inputHash && session.lastUserInputHash && inputHash !== session.lastUserInputHash) {
+    session.lastUserInputHash = inputHash;
+    session.turnKeepGoingChecks = 0;
+    if (state.globalEnabled || explicitlyTriggered) {
+      session.enabled = true;
+      session.status = 'active';
+      session.goal = extractGoalSnippet(lastUserInput) || session.goal;
+    }
+  } else if (inputHash && !session.lastUserInputHash) {
+    session.lastUserInputHash = inputHash;
+  }
+
+  return session;
 }
 
 export function formatRemaining(deadlineAt) {
