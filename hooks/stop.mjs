@@ -88,22 +88,7 @@ if (!fullyIdle && reason === 'NO_TOOL_CALL') {
 
 const remaining = formatRemaining(session.deadlineAt);
 
-// 1. Force verification if files were edited without running any command afterwards
-if (session.dirtySinceLastVerify) {
-  session.continuations += 1;
-  session.lastStopReason = 'UNVERIFIED_EDITS';
-  session.lastUpdatedAt = now;
-  saveState(state, dataDir);
-  process.stdout.write(
-    JSON.stringify({
-      decision: 'continue',
-      reason: `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left] You modified files without running a verification command afterwards. Run real tests, build, or checks now and verify everything passes.`,
-    })
-  );
-  process.exit(0);
-}
-
-// 2. Force fix if the last run_command failed
+// 1. Force fix if the last run_command failed
 if (session.lastCommandFailed) {
   session.continuations += 1;
   session.lastStopReason = 'LAST_COMMAND_FAILED';
@@ -113,6 +98,21 @@ if (session.lastCommandFailed) {
     JSON.stringify({
       decision: 'continue',
       reason: `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left] Your last command (${session.lastCommandName}) failed: ${session.lastCommandError}. Diagnose the root cause, fix it, and re-run verification until it passes.`,
+    })
+  );
+  process.exit(0);
+}
+
+// 2. Force verification if files were edited without running any command afterwards
+if (session.dirtySinceLastVerify) {
+  session.continuations += 1;
+  session.lastStopReason = 'UNVERIFIED_EDITS';
+  session.lastUpdatedAt = now;
+  saveState(state, dataDir);
+  process.stdout.write(
+    JSON.stringify({
+      decision: 'continue',
+      reason: `[Persistent Mode ∞ — Iteration ${session.continuations}/${session.maxContinuations}, ${remaining} left] You modified files without running a verification command afterwards. Run real tests, build, or checks now and verify everything passes.`,
     })
   );
   process.exit(0);
